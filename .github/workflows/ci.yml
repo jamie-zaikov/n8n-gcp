@@ -1,0 +1,70 @@
+name: CI
+
+# Quality + security gates for the Terraform infra.
+# Runs on every PR into main and on direct pushes to main. Configure branch
+# protection on `main` to require the jobs below before merging.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Least-privilege default; individual jobs widen only what they need.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── Secret scanning across the working tree (gitleaks) ──────────────────────
+  secret-scan:
+    name: secret-scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history so historical commits are scanned too
+
+      - name: Run gitleaks
+        run: |
+          set -euo pipefail
+          VERSION=8.21.2
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" \
+            | tar -xz gitleaks
+          # Scan the checked-out tree; non-zero exit on any finding fails the job.
+          ./gitleaks dir . --redact --no-banner --exit-code 1
+          # Also scan git history.
+          ./gitleaks git . --redact --no-banner --exit-code 1
+
+  # ── Terraform: format · validate · IaC security scan (tfsec, report-only) ───
+  terraform:
+    name: terraform
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+
+      - name: Terraform fmt
+        run: terraform -chdir=terraform/infra fmt -check -recursive
+
+      - name: Terraform init (no backend)
+        run: terraform -chdir=terraform/infra init -backend=false
+
+      - name: Terraform validate
+        run: terraform -chdir=terraform/infra validate
+
+      # IaC security scan. soft_fail: true => findings are reported as PR
+      # annotations but do NOT block, because the current findings are
+      # by-design for a public-facing web app (public HTTP/HTTPS ingress,
+      # public IP) plus a false positive on the IAP range (35.235.240.0/20 is
+      # Google's fixed IAP source, not the open internet). Triage these, add
+      # `#tfsec:ignore:<rule>` justifications inline, then flip soft_fail to
+      # false to make IaC security a hard gate.
+      - name: tfsec (IaC security scan)
+        uses: aquasecurity/tfsec-action@v1.0.3
+        with:
+          working_directory: terraform/infra
+          soft_fail: true

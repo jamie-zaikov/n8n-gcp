@@ -1,0 +1,113 @@
+# ── Required ──────────────────────────────────────────────────────────────────
+
+# GCP project ID (required — no default; terraform plan fails if not set)
+project_id = "your-gcp-project-id"
+
+# ── Region and Zone ───────────────────────────────────────────────────────────
+
+region = "us-central1"
+zone   = "us-central1-a"
+
+# ── Compute ───────────────────────────────────────────────────────────────────
+
+# e2-small is the baseline. Upgrade to e2-medium if you observe memory pressure
+# from running n8n and Postgres concurrently under sustained workflow load.
+machine_type = "e2-small"
+
+# Boot image. Container-Optimized OS ships with Docker Engine preinstalled.
+boot_image = "cos-cloud/cos-stable"
+
+# ── Networking ────────────────────────────────────────────────────────────────
+
+# Set to true to reuse the project's default VPC instead of creating a new one.
+use_default_network = false
+
+# Set to false to use an ephemeral IP instead of a reserved static IP.
+# A static IP is recommended when DNS is pointed at this address.
+enable_static_ip = true
+
+# Optional VM network override. Leave commented for the standalone deployment
+# (the VM attaches to this module's own VPC/subnet). Uncomment and fill in to
+# attach the VM to a pre-existing VPC — including a shared VPC in another project.
+# Because these carry environment-specific identifiers, keep the real values in
+# your private terraform.tfvars (gitignored), not here.
+# network_override_self_link    = "https://www.googleapis.com/compute/v1/projects/HOST_PROJECT/global/networks/SHARED_VPC"
+# subnetwork_override_self_link = "https://www.googleapis.com/compute/v1/projects/HOST_PROJECT/regions/REGION/subnetworks/SHARED_SUBNET"
+# subnetwork_override_project   = "HOST_PROJECT"
+# network_override_ip           = "10.0.0.10"
+
+# Source CIDRs allowed to reach ports 80 and 443 (HTTP/HTTPS).
+# Default is open to the public internet. Restrict for non-public deployments.
+app_source_cidrs = ["0.0.0.0/0"]
+
+# Direct SSH source CIDRs (port 22). Default empty — no direct-IP rule.
+# Prefer IAP (below) over pinning a public IP that changes.
+# ssh_source_cidrs = ["203.0.113.10/32"]
+ssh_source_cidrs = []
+
+# IAP tunneling for SSH. When true, enables the IAP API + a firewall rule
+# allowing tcp:22 from Google's IAP range (35.235.240.0/20). Connect with:
+#   gcloud compute ssh n8n-vm --zone <zone> --tunnel-through-iap
+# Works regardless of your public IP. Your identity needs
+# roles/iap.tunnelResourceAccessor (project owners already have it).
+enable_iap_ssh = true
+
+# ── VM State ──────────────────────────────────────────────────────────────────
+
+# Power state: RUNNING or TERMINATED.
+# Set to TERMINATED to stop the VM without destroying infrastructure.
+# This pauses compute charges but the static IP still incurs ~$7/mo when idle.
+vm_desired_status = "RUNNING"
+
+# ── n8n Configuration ─────────────────────────────────────────────────────────
+
+# Public hostname for the n8n instance. Used in Caddy reverse-proxy command,
+# N8N_HOST, and WEBHOOK_URL. Change only for alternate environments.
+n8n_hostname = "n8n.example.com"
+
+# n8n container image tag. Pin to a specific stable release.
+#
+# IMPORTANT: Do NOT use "latest" or any floating tag. n8n performs irreversible
+# Postgres schema migrations on first boot of a new major version. An
+# uncontrolled image pull on a routine VM reboot could silently upgrade n8n
+# and trigger a migration that cannot be rolled back.
+#
+# To upgrade n8n deliberately:
+#   1. Bump this value to the desired tag.
+#   2. Run: terraform apply
+#   3. Reboot the VM (sudo reboot) or restart Compose manually via SSH.
+n8n_image_tag = "1.91.3"
+
+# ── Labels ────────────────────────────────────────────────────────────────────
+
+# GCP resource labels for cost tracking and Cloud Monitoring filtering.
+# Applied to every resource here that supports labels: the VM, its boot disk,
+# and the static IP. (Networks, subnets, firewall rules, service accounts, and
+# IAM bindings have no labels field in GCP and cannot be labeled.)
+labels = {
+  project    = "n8n"
+  env        = "production"
+  app        = "n8n"
+  managed-by = "terraform"
+}
+
+# ── Secret Manager IAM ────────────────────────────────────────────────────────
+
+# Controls how the VM service account is granted Secret Manager access.
+#
+# Option A — Project-wide accessor (default, convenient for initial setup):
+# The VM SA can read any secret in the project. Simple but over-permissive.
+secret_ids = []
+
+# Option B — Per-secret bindings (recommended for production):
+# The VM SA can read only the six named secrets. Follows least-privilege.
+# Uncomment and replace placeholders with your actual GCP project ID.
+#
+# secret_ids = [
+#   "projects/your-gcp-project/secrets/n8n-encryption-key",
+#   "projects/your-gcp-project/secrets/postgres-root-password",
+#   "projects/your-gcp-project/secrets/postgres-non-root-password",
+#   "projects/your-gcp-project/secrets/n8n-db-name",
+#   "projects/your-gcp-project/secrets/n8n-db-user",
+#   "projects/your-gcp-project/secrets/n8n-db-root-user",
+# ]

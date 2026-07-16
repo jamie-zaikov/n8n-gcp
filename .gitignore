@@ -1,0 +1,27 @@
+.claude/
+.DS_Store
+**/.DS_Store
+
+# SDD specs — internal architecture, runbooks, and network topology.
+# Kept local; never published.
+.specs/
+
+# Terraform
+terraform/**/.terraform/
+terraform/**/*.tfstate
+terraform/**/*.tfstate.backup
+terraform/**/terraform.tfvars
+terraform/**/*.auto.tfvars
+terraform/**/.terraform.lock.hcl
+terraform/**/tfplan
+terraform/**/*.tfplan
+
+# SDD per-feature scratch — data in, artifacts out; contents never committed
+.specs/features/*/input-data/*
+.specs/features/*/spec-memory/*
+!.specs/features/*/input-data/README.md
+!.specs/features/*/spec-memory/README.md
+
+#nodes
+
+nodes/
